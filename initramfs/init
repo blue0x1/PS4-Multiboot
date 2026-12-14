@@ -26,6 +26,12 @@ export PATH=/bin
 mount -t devtmpfs devtmpfs /dev
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
+# A slow USB device (an RT5370 WiFi dongle answers only ~45 s after power-on)
+# holds up every other device on the same hub: Linux waits 5 s per try and sets
+# up one port at a time, so a keyboard next to it came after the menu had timed
+# out. Short tries (1 s) until the menu is done; usb_retry() puts 5 s back.
+USB_TMO=/sys/module/usbcore/parameters/initial_descriptor_timeout
+[ "$(cat $USB_TMO 2>/dev/null)" = 5000 ] && echo 1000 > $USB_TMO 2>/dev/null
 
 root_spec=""
 rootwait=""
@@ -47,6 +53,20 @@ if [ -z "$rootwait" ]; then
 fi
 
 msg() { echo "ps4-linux: $*"; echo "ps4-linux: $*" > /dev/kmsg 2>/dev/null; echo "$*" >> /ps4-linux.log 2>/dev/null; }
+
+# After the menu: the normal 5 s per try again, and one more go at every USB
+# port that gave up while the tries were short (the slow device answers now).
+usb_retry() {
+    [ -w "$USB_TMO" ] && [ "$(cat "$USB_TMO")" -lt 5000 ] || return 0
+    echo 5000 > "$USB_TMO"
+    for name in $(dmesg | sed -n 's/.*usb \([^ :]*-port[0-9]*\): unable to enumerate USB device.*/\1/p' | sort -u); do
+        for d in /sys/bus/usb/devices/*/"$name"/disable; do
+            [ -w "$d" ] || continue
+            echo 1 > "$d"; sleep 1; echo 0 > "$d"
+            msg "usb: $name gave up early, trying it again"
+        done
+    done
+}
 
 # A copy of this boot's messages on the PS4 drive (/user/home/ps4-linux-install.log,
 # readable over FTP), written while the drive is open for writing.
@@ -1093,6 +1113,7 @@ while ! grep -q ' /newroot ' /proc/mounts; do
     fi
     select_distro "$id"
     msg "chosen: $DNAME ($kind, $where)"
+    usb_retry
 
     if [ "$kind$where" = busb ]; then
         hdd_close
