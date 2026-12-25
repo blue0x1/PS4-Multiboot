@@ -30,7 +30,7 @@ Tested on the PS4 Pro (Belize). Original PS4 (Aeolia) works since beta 8. Baikal
 
 1. From [Releases](https://github.com/blue0x1/ps4-multiboot/releases): `bzImage`, `initramfs.cpio.gz`, `bootargs.txt`, a payload (`linux-2048mb.bin`, or `-gaming` for all 4 GPU engines on a Pro; on 14.02 use the `-14.02` versions), and `ps4-mesa.tar.xz` (optional, for 3D).
 2. Name each rootfs `<name>-ps4-rootfs.tar.xz` (or `.tar.gz` / `.tar.bz2`), e.g. `debian-ps4-rootfs.tar.xz`.
-3. Over GoldHEN's FTP (port 2121), set **Transfer type → Binary** first (ASCII corrupts the files), then copy:
+3. Over GoldHEN's FTP (port 2121), set **Transfer type -> Binary** first (ASCII corrupts the files), then copy:
 
    | File | Folder |
    |---|---|
@@ -42,7 +42,7 @@ Tested on the PS4 Pro (Belize). Original PS4 (Aeolia) works since beta 8. Baikal
 
    > The TV can show **"No signal" or black for 1–2 minutes** while Linux starts. Normal.
 
-5. In the menu, pick a distro → **Install to PS4** or **USB drive**. For the PS4, choose the disk size (not resizable later).
+5. In the menu, pick a distro -> **Install to PS4** or **USB drive**. For the PS4, choose the disk size (not resizable later).
 
 ## Distros
 
