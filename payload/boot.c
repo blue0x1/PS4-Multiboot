@@ -7,9 +7,10 @@
 //                            On other models it runs the loader straight away.
 #include "ps4.h"
 
-#define XFAST_SYSCALL_1400 0x1c0
-#define DMPML4I_1400 0x1b2c394
-#define DMPDPI_1400 0x1b2c398
+// The same on 11.50, 12.00, 12.50, 13.00, 13.02, 13.50, 13.52 and 14.00 (as in the Linux loader).
+#define XFAST_SYSCALL 0x1c0
+#define DMPML4I 0x1b2c394
+#define DMPDPI 0x1b2c398
 #define GPU_MMIO_PA 0xe4800000ULL
 #define MODE_REG 0x203e
 #define MODE_4SE 0x10
@@ -26,13 +27,13 @@ static inline uint64_t rdmsr_(uint32_t msr) {
   return ((uint64_t)hi << 32) | lo;
 }
 
-// FW 14.00 only: reads the GPU mode register through the kernel's direct map.
+// FW 11.50 to 14.00: reads the GPU mode register through the kernel's direct map.
 static int read_mode(struct thread *td, void *uap) {
   UNUSED(td);
   struct info *in = *(struct info **)((char *)uap + 8);
-  uint64_t kbase = rdmsr_(0xC0000082) - XFAST_SYSCALL_1400;
-  uint32_t ml4 = *(volatile uint32_t *)(kbase + DMPML4I_1400);
-  uint32_t dpi = *(volatile uint32_t *)(kbase + DMPDPI_1400);
+  uint64_t kbase = rdmsr_(0xC0000082) - XFAST_SYSCALL;
+  uint32_t ml4 = *(volatile uint32_t *)(kbase + DMPML4I);
+  uint32_t dpi = *(volatile uint32_t *)(kbase + DMPDPI);
   if (ml4 < 256 || ml4 > 511 || dpi > 511) {
     in->status = 2;
     return 0;
@@ -49,31 +50,57 @@ static uint32_t gpu_mode(void) {
   return in.status == 1 ? in.mode : 0xffffffff;
 }
 
+static int can_read_mode(void) {
+  switch (get_firmware()) {
+    case 1150: case 1200: case 1250: case 1300: case 1302: case 1350: case 1352: case 1400:
+      return 1;
+  }
+  return 0;
+}
+
+// PS4 Pro: family 16h, model 4xh (CPUID signature 0x740Fxx).
+static uint32_t cpu_id(void) {
+  uint32_t a = 1, b, c = 0, d;
+  __asm__ volatile("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+  return a;
+}
+
 static void four_engines(void) {
-  int neo = 0;
-  size_t len = sizeof(neo);
-  if (sysctlbyname("kern.neomode", (char *)&neo, &len, NULL, 0) != 0 || neo != 1)
-    return;                                   // Not a PS4 Pro.
-  int fw14 = get_firmware() == 1400;
-  if (fw14 && gpu_mode() == MODE_4SE)
-    return;                                   // Already on.
-  int v = 1;
-  if (sysctlbyname("kern.neomode_switch", NULL, NULL, (char *)&v, sizeof(v)) != 0) {
-    printf_notification("4 GPU engines: switch failed (%d). Starting Linux with 2.", *__error());
+  // kern.neomode reads 0 on a PS4 Pro too when the payload is started from an
+  // app that is not made for the Pro, so the processor decides (it was 0 on a
+  // CUH-7216B started from Payload Guest).
+  if ((cpu_id() & 0xFFFFFF00) != 0x00740F00) {
+    printf_notification("GPU check: not a PS4 Pro (0x%x). Starting Linux...", cpu_id());
+    sceKernelUsleep(5000000);
     return;
   }
-  if (fw14) {
-    for (int i = 0; i < 40 && gpu_mode() != MODE_4SE; i++)
-      sceKernelUsleep(500000);
-    if (gpu_mode() != MODE_4SE) {
-      printf_notification("4 GPU engines: no switch after 20 s. Starting Linux with 2.");
+  int check = can_read_mode();
+  uint32_t mode = check ? gpu_mode() : 0;
+  if (check && mode == 0xffffffff)
+    check = 0;                                // Not readable here: only wait, as before.
+  for (int t = 1; t <= 3 && !(check && mode == MODE_4SE); t++) {
+    int v = 1;
+    if (sysctlbyname("kern.neomode_switch", NULL, NULL, (char *)&v, sizeof(v)) != 0) {
+      printf_notification("GPU check: switch failed (%d). Starting Linux with 2 engines.", *__error());
+      sceKernelUsleep(5000000);
       return;
     }
-  } else {
-    sceKernelUsleep(5000000);                 // No register check on this firmware: wait.
+    if (!check) {
+      sceKernelUsleep(5000000);
+      printf_notification("GPU check: not possible on this firmware (%d). Starting Linux...", get_firmware());
+      sceKernelUsleep(3000000);
+      return;
+    }
+    for (int i = 0; i < 20 && (mode = gpu_mode()) != MODE_4SE; i++)
+      sceKernelUsleep(500000);
+    if (mode != MODE_4SE)
+      printf_notification("GPU check: try %d of 3, still half on (0x%x)", t, mode);
   }
-  printf_notification("4 GPU engines on. Starting Linux...");
-  sceKernelUsleep(1000000);
+  if (mode == MODE_4SE)
+    printf_notification("GPU check OK: all 4 engines on. Starting Linux...");
+  else
+    printf_notification("GPU check FAILED (0x%x): only half of the GPU is on.", mode);
+  sceKernelUsleep(10000000);               // Long enough for a photo.
 }
 #endif
 
