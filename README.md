@@ -135,6 +135,8 @@ make ps4-files               # copies the PS4 files into ps4-files/
 
 ## Support
 
+<img src="docs/btc-qr.png" alt="Bitcoin QR code" width="160">
+
 BTC: `bc1qurykr6wjwsajpatrsyhmvutz3xy526jumncm4l`
 
 ## License
